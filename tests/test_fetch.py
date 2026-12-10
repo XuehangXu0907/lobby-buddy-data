@@ -1,0 +1,167 @@
+import hashlib
+import io
+import shutil
+import sys
+import tempfile
+import unittest
+import urllib.error
+import zipfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+import fetch  # noqa: E402
+
+FIXTURES = ROOT / "tests" / "fixtures" / "resg"
+NOW = datetime(2026, 12, 10, 2, 7, 0, tzinfo=timezone.utc)
+NOW_ISO = "2026-12-10T02:07:00Z"
+
+
+def read_zip(data):
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        return {n: z.read(n) for n in z.namelist()}
+
+
+class ParseModuleTests(unittest.TestCase):
+    def test_parse_module_accepts_semicolon_and_whitespace(self):
+        self.assertEqual(fetch.parse_module('  export default {"a": [1, 2]} ;\n'), {"a": [1, 2]})
+        self.assertEqual(fetch.parse_module('export default [1]'), [1])
+
+    def test_parse_module_rejects_missing_prefix(self):
+        with self.assertRaises(ValueError):
+            fetch.parse_module('{"a": 1}')
+        with self.assertRaises(ValueError):
+            fetch.parse_module('export default {oops;')
+
+
+class BuildTests(unittest.TestCase):
+    def setUp(self):
+        self.source = fetch.DirSource(FIXTURES)
+
+    def test_build_packs_newest_two_versions_with_resg_paths(self):
+        r = fetch.build(self.source, {}, NOW)
+        self.assertEqual(sorted(r.changed), ["resg-16.23.zip", "resg-16.24.zip"])
+        self.assertEqual(r.manifest["checkedAt"], NOW_ISO)
+        names = set(read_zip(r.files["resg-16.24.zip"]))
+        self.assertEqual(names, {
+            "api/v1/versions/16.24/champions.js",
+            "api/v1/versions/16.24/augments.js",
+            "api/v1/versions/16.24/champions/1.js",
+            "api/v1/versions/16.24/champions/2.js",
+            "api/v1/versions/16.24/champions/2.ac.js",
+        })
+        entries = read_zip(r.files["resg-16.23.zip"])
+        self.assertEqual(len(entries), 6)
+        for name, data in entries.items():
+            self.assertEqual(data, (FIXTURES / name).read_bytes())
+        self.assertEqual(r.files["versions.js"], (FIXTURES / "api/v1/versions.js").read_bytes())
+
+    def test_build_skips_unchanged_versions(self):
+        first = fetch.build(self.source, {}, NOW)
+        later = datetime(2026, 12, 11, 2, 7, 0, tzinfo=timezone.utc)
+        r = fetch.build(self.source, first.manifest, later)
+        self.assertEqual(r.changed, [])
+        self.assertEqual(r.obsolete, [])
+        self.assertEqual(r.manifest["versions"], first.manifest["versions"])
+        self.assertEqual(r.manifest["checkedAt"], "2026-12-11T02:07:00Z")
+        self.assertEqual(set(r.files), {"versions.js"})
+
+    def test_build_lists_404_champions_as_missing(self):
+        r = fetch.build(self.source, {}, NOW)
+        by_version = {v["version"]: v for v in r.manifest["versions"]}
+        self.assertEqual(by_version["16.24"]["missing"], [1])
+        self.assertEqual(by_version["16.23"]["missing"], [])
+
+    def test_build_aborts_on_invalid_module(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            shutil.copytree(FIXTURES, tmp, dirs_exist_ok=True)
+            bad = Path(tmp) / "api/v1/versions/16.24/champions/2.js"
+            bad.write_text("not a module", "utf-8")
+            with self.assertRaises(ValueError):
+                fetch.build(fetch.DirSource(tmp), {}, NOW)
+
+    def test_build_marks_dropped_versions_obsolete(self):
+        previous = {"versions": [
+            {"version": "16.22", "collectedAt": "2026-11-01T00:00:00Z", "asset": "resg-16.22.zip",
+             "size": 1, "sha256": "x", "missing": []}]}
+        r = fetch.build(self.source, previous, NOW)
+        self.assertEqual(r.obsolete, ["resg-16.22.zip"])
+
+    def test_manifest_hashes_match_files(self):
+        r = fetch.build(self.source, {}, NOW)
+        for v in r.manifest["versions"]:
+            data = r.files[v["asset"]]
+            self.assertEqual(v["size"], len(data))
+            self.assertEqual(v["sha256"], hashlib.sha256(data).hexdigest())
+        vf = r.manifest["versionsFile"]
+        self.assertEqual(vf["asset"], "versions.js")
+        self.assertEqual(vf["sha256"], hashlib.sha256(r.files["versions.js"]).hexdigest())
+        self.assertEqual(vf["size"], len(r.files["versions.js"]))
+
+
+class FakeResponse:
+    def __init__(self, data):
+        self.data = data
+
+    def read(self):
+        return self.data
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+class HttpSourceTests(unittest.TestCase):
+    def make(self, script):
+        self.now = 0.0
+        self.sleeps = []
+        self.calls = []
+        script = list(script)
+
+        def sleep(s):
+            self.sleeps.append(s)
+            self.now += s
+
+        def opener(req, timeout=None):
+            self.calls.append((self.now, req.full_url, req.get_header("User-agent")))
+            item = script.pop(0)
+            if isinstance(item, Exception):
+                raise item
+            return FakeResponse(item)
+
+        return fetch.HttpSource("https://example.test/", 1.0, sleep, opener, lambda: self.now)
+
+    def test_http_source_waits_between_requests_and_retries(self):
+        err = urllib.error.HTTPError("u", 503, "x", {}, None)
+        src = self.make([b"a", b"b", err, err, err, b"ok", err, err, err, err])
+        self.assertEqual(src.get("one"), b"a")
+        self.assertEqual(src.get("two"), b"b")
+        times = [c[0] for c in self.calls]
+        self.assertGreaterEqual(times[1] - times[0], 1.0)
+        self.assertEqual(self.calls[0][1], "https://example.test/one")
+        self.assertEqual(self.calls[0][2], "augment-advisor-data-mirror/1")
+        self.sleeps.clear()
+        self.assertEqual(src.get("three"), b"ok")
+        self.assertEqual(self.sleeps[-3:], [2, 4, 8])
+        times = [c[0] for c in self.calls[2:6]]
+        for a, b in zip(times, times[1:]):
+            self.assertGreaterEqual(b - a, 1.0)
+        self.sleeps.clear()
+        with self.assertRaises(fetch.Unavailable):
+            src.get("four")
+        self.assertEqual([s for s in self.sleeps if s >= 2], [2, 4, 8])
+        self.assertEqual(len(self.calls), 10)
+
+    def test_http_source_not_found_does_not_retry(self):
+        src = self.make([urllib.error.HTTPError("u", 404, "nf", {}, None)])
+        with self.assertRaises(fetch.NotFound):
+            src.get("missing")
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(self.sleeps, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,67 @@
+# augment-advisor-data
+
+An unofficial mirror of the public ARAM Mayhem statistics published by
+[resg.top](https://resg.top/), made for the Augment Advisor app.
+
+The data belongs to resg.top. The files are copied unchanged, byte for byte;
+nothing is edited, merged or recomputed here. This repository is not affiliated
+with resg.top. If you want the statistics for your own use, please go to the
+source.
+
+A scheduled GitHub Actions job runs every day at 10:07 Beijing time (02:07 UTC)
+and can also be started by hand. It asks resg.top for at most one file per
+second, keeps the newest two game versions (by `collectedAt`), packs each into a
+zip, and publishes the zips as release assets.
+
+## Release layout
+
+Everything lives in the release tagged `data`:
+
+    https://github.com/XuehangXu0907/augment-advisor-data/releases/download/data/<asset>
+
+| Asset | Content |
+| --- | --- |
+| `manifest.json` | Index of the mirror (see below). |
+| `versions.js` | resg's `api/v1/versions.js`, unchanged. |
+| `resg-<version>.zip` | One zip per version, for the newest two. |
+
+Zip entries use resg's own paths, so `https://cdn.resg.top/<entry>` is the
+original of each file:
+
+- `api/v1/versions/<version>/champions.js`
+- `api/v1/versions/<version>/augments.js`
+- `api/v1/versions/<version>/champions/<id>.js`
+- `api/v1/versions/<version>/champions/<id>.ac.js`
+
+A champion file that resg answers with 404 is skipped and its id is listed in
+`missing`.
+
+`manifest.json`:
+
+    {
+      "schema": 1,
+      "checkedAt": "2026-12-10T02:07:31Z",
+      "source": "https://cdn.resg.top/",
+      "versionsFile": {"asset": "versions.js", "size": 0, "sha256": "..."},
+      "versions": [
+        {"version": "16.24", "collectedAt": "...", "asset": "resg-16.24.zip",
+         "size": 0, "sha256": "...", "missing": []}
+      ]
+    }
+
+`sha256` is lowercase hex. `checkedAt` changes on every run, so the job commits
+`manifest.json` daily; that also keeps the scheduled workflow from being paused
+for inactivity. A mirror is fresh while `checkedAt` is at most 3 days old.
+
+## Development
+
+    python -m unittest discover -s tests -v
+    python fetch.py --out out --previous manifest.json --source-dir tests/fixtures/resg
+
+The fixtures are small synthetic files shaped like resg's modules; they contain
+no real resg data. The tests never use the network.
+
+## 说明
+
+这是 resg.top 公开统计数据的非官方镜像,仅供 Augment Advisor 应用使用。数据版权归
+resg.top 所有,文件原样复制,未做任何修改。每天北京时间 10:07 自动更新。

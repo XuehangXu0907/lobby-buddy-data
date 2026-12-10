@@ -1,0 +1,76 @@
+name: daily
+
+"on":
+  schedule:
+    - cron: "7 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch resg data and pack zips
+        run: |
+          set -euo pipefail
+          python fetch.py --out out --previous manifest.json
+
+      - name: Ensure the data release exists
+        run: |
+          set -euo pipefail
+          if ! gh release view data >/dev/null 2>&1; then
+            gh release create data --title "data" --notes "Unofficial mirror of resg.top statistics. See README."
+          fi
+
+      - name: Upload zips
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          zips=(out/resg-*.zip)
+          if [ "${#zips[@]}" -gt 0 ]; then
+            gh release upload data "${zips[@]}" --clobber
+          fi
+
+      - name: Upload versions.js
+        run: |
+          set -euo pipefail
+          gh release upload data out/versions.js --clobber
+
+      - name: Upload manifest.json
+        run: |
+          set -euo pipefail
+          gh release upload data out/manifest.json --clobber
+
+      - name: Delete obsolete assets
+        run: |
+          set -euo pipefail
+          while IFS= read -r name || [ -n "$name" ]; do
+            [ -n "$name" ] || continue
+            gh release delete-asset data "$name" -y
+          done < out/obsolete.txt
+
+      - name: Commit manifest
+        run: |
+          set -euo pipefail
+          cp out/manifest.json manifest.json
+          checked="$(python -c "import json; print(json.load(open('manifest.json'))['checkedAt'])")"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add manifest.json
+          git commit -m "data: ${checked}"
+          git push
