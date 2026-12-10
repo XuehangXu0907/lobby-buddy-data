@@ -1,6 +1,7 @@
 """Mirror resg.top statistics for the newest two game versions into release assets."""
 import argparse
 import hashlib
+import http.client
 import io
 import json
 import re
@@ -92,7 +93,7 @@ class HttpSource:
                 if e.code == 404:
                     raise NotFound(path) from e
                 last = e
-            except (urllib.error.URLError, OSError) as e:
+            except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
                 last = e
         raise Unavailable(f"{path}: {last}") from last
 

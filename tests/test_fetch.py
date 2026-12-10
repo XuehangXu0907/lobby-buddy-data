@@ -1,4 +1,5 @@
 import hashlib
+import http.client
 import io
 import shutil
 import sys
@@ -154,6 +155,27 @@ class HttpSourceTests(unittest.TestCase):
             src.get("four")
         self.assertEqual([s for s in self.sleeps if s >= 2], [2, 4, 8])
         self.assertEqual(len(self.calls), 10)
+
+    def test_http_source_retries_incomplete_read(self):
+        class Broken(FakeResponse):
+            def read(self):
+                raise http.client.IncompleteRead(b"par")
+
+        src = self.make([b"x", b"y"])
+        orig = src.opener
+        state = {"n": 0}
+
+        def opener(req, timeout=None):
+            state["n"] += 1
+            if state["n"] == 1:
+                self.calls.append((self.now, req.full_url, None))
+                return Broken(b"")
+            return orig(req, timeout=timeout)
+
+        src.opener = opener
+        self.assertEqual(src.get("p"), b"x")
+        self.assertEqual(state["n"], 2)
+        self.assertEqual([s for s in self.sleeps if s >= 2], [2])
 
     def test_http_source_not_found_does_not_retry(self):
         src = self.make([urllib.error.HTTPError("u", 404, "nf", {}, None)])
