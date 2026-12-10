@@ -1,6 +1,7 @@
 import hashlib
 import http.client
 import io
+import json
 import shutil
 import sys
 import tempfile
@@ -41,7 +42,7 @@ class BuildTests(unittest.TestCase):
         self.source = fetch.DirSource(FIXTURES)
 
     def test_build_packs_newest_two_versions_with_resg_paths(self):
-        r = fetch.build(self.source, {}, NOW)
+        r = fetch.build(self.source, {}, NOW, {})
         self.assertEqual(sorted(r.changed), ["resg-16.23.zip", "resg-16.24.zip"])
         self.assertEqual(r.manifest["checkedAt"], NOW_ISO)
         names = set(read_zip(r.files["resg-16.24.zip"]))
@@ -59,17 +60,55 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(r.files["versions.js"], (FIXTURES / "api/v1/versions.js").read_bytes())
 
     def test_build_skips_unchanged_versions(self):
-        first = fetch.build(self.source, {}, NOW)
+        first = fetch.build(self.source, {}, NOW, {})
         later = datetime(2026, 12, 11, 2, 7, 0, tzinfo=timezone.utc)
-        r = fetch.build(self.source, first.manifest, later)
+        r = fetch.build(self.source, first.manifest, later, self.present_of(first))
         self.assertEqual(r.changed, [])
         self.assertEqual(r.obsolete, [])
         self.assertEqual(r.manifest["versions"], first.manifest["versions"])
         self.assertEqual(r.manifest["checkedAt"], "2026-12-11T02:07:00Z")
         self.assertEqual(set(r.files), {"versions.js"})
 
+    @staticmethod
+    def present_of(result):
+        return {v["asset"]: v["size"] for v in result.manifest["versions"]}
+
+    def test_build_rebuilds_versions_missing_or_resized_on_the_release(self):
+        first = fetch.build(self.source, {}, NOW, {})
+        later = datetime(2026, 12, 11, 2, 7, 0, tzinfo=timezone.utc)
+        present = self.present_of(first)
+        absent = dict(present)
+        del absent["resg-16.23.zip"]
+        r = fetch.build(self.source, first.manifest, later, absent)
+        self.assertEqual(r.changed, ["resg-16.23.zip"])
+        resized = dict(present, **{"resg-16.24.zip": present["resg-16.24.zip"] + 1})
+        r = fetch.build(self.source, first.manifest, later, resized)
+        self.assertEqual(r.changed, ["resg-16.24.zip"])
+        # An empty release (deleted by hand) rebuilds everything the manifest knew.
+        r = fetch.build(self.source, first.manifest, later, {})
+        self.assertEqual(sorted(r.changed), ["resg-16.23.zip", "resg-16.24.zip"])
+
+    def test_build_repacks_a_version_whose_collected_at_changed(self):
+        first = fetch.build(self.source, {}, NOW, {})
+        later = datetime(2026, 12, 11, 2, 7, 0, tzinfo=timezone.utc)
+        previous = json.loads(json.dumps(first.manifest))
+        for v in previous["versions"]:
+            if v["version"] == "16.24":
+                v["collectedAt"] = "2026-01-01T00:00:00.000Z"
+        r = fetch.build(self.source, previous, later, self.present_of(first))
+        self.assertEqual(r.changed, ["resg-16.24.zip"])
+
+    def test_read_present_parses_asset_sizes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "present.txt"
+            self.assertEqual(fetch.read_present(f), {})
+            f.write_text("", "utf-8")
+            self.assertEqual(fetch.read_present(f), {})
+            f.write_text("manifest.json 812\nresg-16.24.zip 1234\n\n", "utf-8")
+            self.assertEqual(fetch.read_present(f), {"manifest.json": 812, "resg-16.24.zip": 1234})
+
     def test_build_lists_404_champions_as_missing(self):
-        r = fetch.build(self.source, {}, NOW)
+        r = fetch.build(self.source, {}, NOW, {})
         by_version = {v["version"]: v for v in r.manifest["versions"]}
         self.assertEqual(by_version["16.24"]["missing"], [1])
         self.assertEqual(by_version["16.23"]["missing"], [])
@@ -80,17 +119,17 @@ class BuildTests(unittest.TestCase):
             bad = Path(tmp) / "api/v1/versions/16.24/champions/2.js"
             bad.write_text("not a module", "utf-8")
             with self.assertRaises(ValueError):
-                fetch.build(fetch.DirSource(tmp), {}, NOW)
+                fetch.build(fetch.DirSource(tmp), {}, NOW, {})
 
     def test_build_marks_dropped_versions_obsolete(self):
         previous = {"versions": [
             {"version": "16.22", "collectedAt": "2026-11-01T00:00:00Z", "asset": "resg-16.22.zip",
              "size": 1, "sha256": "x", "missing": []}]}
-        r = fetch.build(self.source, previous, NOW)
+        r = fetch.build(self.source, previous, NOW, {})
         self.assertEqual(r.obsolete, ["resg-16.22.zip"])
 
     def test_manifest_hashes_match_files(self):
-        r = fetch.build(self.source, {}, NOW)
+        r = fetch.build(self.source, {}, NOW, {})
         for v in r.manifest["versions"]:
             data = r.files[v["asset"]]
             self.assertEqual(v["size"], len(data))

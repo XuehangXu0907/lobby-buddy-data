@@ -18,8 +18,12 @@ jobs:
     timeout-minutes: 60
     env:
       GH_TOKEN: ${{ github.token }}
+      GITHUB_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
 
       - uses: actions/setup-python@v5
         with:
@@ -28,7 +32,12 @@ jobs:
       - name: Fetch resg data and pack zips
         run: |
           set -euo pipefail
-          python fetch.py --out out --previous manifest.json
+          # What the release really holds (name and size); empty when it does not exist yet.
+          : > present.txt
+          if gh release view data >/dev/null 2>&1; then
+            gh release view data --json assets -q '.assets[]|"\(.name) \(.size)"' > present.txt
+          fi
+          python fetch.py --out out --previous manifest.json --present present.txt
 
       - name: Ensure the data release exists
         run: |
@@ -77,4 +86,4 @@ jobs:
           git add manifest.json
           git commit -m "data: ${checked}"
           git pull --rebase -X theirs origin main
-          git push
+          git push "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:main

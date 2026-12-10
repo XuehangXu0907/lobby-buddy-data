@@ -153,7 +153,9 @@ def _fetch_version(source, version):
     return entries, sorted(missing)
 
 
-def build(source, previous, now):
+def build(source, previous, now, present):
+    """present maps the release's asset names to their sizes; an entry of the previous
+    manifest is carried forward only when its asset is there with the same size."""
     versions_bytes = source.get("api/v1/versions.js")
     listing = parse_module(versions_bytes.decode("utf-8"))
     if not isinstance(listing, list):
@@ -169,7 +171,8 @@ def build(source, previous, now):
     for v in newest:
         name, collected = v["version"], v["collectedAt"]
         prev = old.get(name)
-        if prev and prev.get("collectedAt") == collected:
+        if (prev and prev.get("collectedAt") == collected
+                and present.get(prev.get("asset")) == prev.get("size")):
             entries_out.append(prev)
             continue
         entries, missing = _fetch_version(source, name)
@@ -193,17 +196,32 @@ def build(source, previous, now):
     return Result(manifest, files, obsolete, changed)
 
 
+def read_present(path):
+    """Reads lines of "<asset name> <size>"; a missing or empty file means nothing is on the release."""
+    present = {}
+    p = Path(path)
+    if not p.is_file():
+        return present
+    for line in p.read_text("utf-8").splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[1].isdigit():
+            present[parts[0]] = int(parts[1])
+    return present
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
     ap.add_argument("--previous", required=True)
+    ap.add_argument("--present", required=True,
+                    help="file with one '<asset> <size>' line per asset on the release")
     ap.add_argument("--source-dir")
     args = ap.parse_args(argv)
 
     prev_path = Path(args.previous)
     previous = json.loads(prev_path.read_text("utf-8")) if prev_path.is_file() else {}
     source = DirSource(args.source_dir) if args.source_dir else HttpSource(BASE_URL)
-    result = build(source, previous, datetime.now(timezone.utc))
+    result = build(source, previous, datetime.now(timezone.utc), read_present(args.present))
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)

@@ -53,10 +53,21 @@ A champion file that resg answers with 404 is skipped and its id is listed in
 `manifest.json` daily; that also keeps the scheduled workflow from being paused
 for inactivity. A mirror is fresh while `checkedAt` is at most 3 days old.
 
+If the `data` release is deleted or an asset is removed or replaced by hand, the
+next run notices: before fetching, the job lists the release's assets with their
+sizes and carries a version forward from the committed `manifest.json` only when
+its zip is on the release with the same size. Anything missing or different is
+packed again from resg.top.
+
+GitHub disables a scheduled workflow after 60 days without activity in a
+repository. The daily `manifest.json` commit counts as activity, but if the
+schedule is ever paused, re-enable it under Actions, then the `daily` workflow,
+then Enable.
+
 ## Development
 
     python -m unittest discover -s tests -v
-    python fetch.py --out out --previous manifest.json --source-dir tests/fixtures/resg
+    python fetch.py --out out --previous manifest.json --present present.txt --source-dir tests/fixtures/resg
 
 The fixtures are small synthetic files shaped like resg's modules; they contain
 no real resg data. The tests never use the network.
