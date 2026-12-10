@@ -1,7 +1,7 @@
-# augment-advisor-data
+# lobby-buddy-data
 
 An unofficial mirror of the public ARAM Mayhem statistics published by
-[resg.top](https://resg.top/), made for the Augment Advisor app.
+[resg.top](https://resg.top/), made for the Lobby Buddy app.
 
 The data belongs to resg.top. The files are copied unchanged, byte for byte;
 nothing is edited, merged or recomputed here. This repository is not affiliated
@@ -17,7 +17,7 @@ zip, and publishes the zips as release assets.
 
 Everything lives in the release tagged `data`:
 
-    https://github.com/XuehangXu0907/augment-advisor-data/releases/download/data/<asset>
+    https://github.com/XuehangXu0907/lobby-buddy-data/releases/download/data/<asset>
 
 | Asset | Content |
 | --- | --- |

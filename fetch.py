@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 BASE_URL = "https://cdn.resg.top/"
-USER_AGENT = "augment-advisor-data-mirror/1"
+USER_AGENT = "lobby-buddy-data-mirror/1"
 KEEP_VERSIONS = 2
 RETRY_WAITS = (2, 4, 8)
 PREFIX = "export default"

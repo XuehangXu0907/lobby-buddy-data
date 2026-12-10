@@ -182,7 +182,7 @@ class HttpSourceTests(unittest.TestCase):
         times = [c[0] for c in self.calls]
         self.assertGreaterEqual(times[1] - times[0], 1.0)
         self.assertEqual(self.calls[0][1], "https://example.test/one")
-        self.assertEqual(self.calls[0][2], "augment-advisor-data-mirror/1")
+        self.assertEqual(self.calls[0][2], "lobby-buddy-data-mirror/1")
         self.sleeps.clear()
         self.assertEqual(src.get("three"), b"ok")
         self.assertEqual(self.sleeps[-3:], [2, 4, 8])
