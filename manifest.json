@@ -1,1 +1,28 @@
-{"schema":1,"checkedAt":null,"source":"https://cdn.resg.top/","versionsFile":null,"versions":[]}
+{
+  "schema": 1,
+  "checkedAt": "2026-12-10T22:38:00Z",
+  "source": "https://cdn.resg.top/",
+  "versionsFile": {
+    "asset": "versions.js",
+    "size": 199,
+    "sha256": "3b2e4b903f0af4413d5da9bf5f0f14fb327a89532d80b2b4cd78658f65c235fc"
+  },
+  "versions": [
+    {
+      "version": "16.24",
+      "collectedAt": "2026-12-10T19:21:57.692Z",
+      "asset": "resg-16.24.zip",
+      "size": 3386748,
+      "sha256": "224e56dbc555d0e13f3b05645b570d09aa56806d830a3fa99383836c023cbd45",
+      "missing": []
+    },
+    {
+      "version": "16.23",
+      "collectedAt": "2026-12-08T19:06:07.208Z",
+      "asset": "resg-16.23.zip",
+      "size": 8933182,
+      "sha256": "d456613d558e597af3fd811bb85af5780e74bca97490a876df6c3a5c330c6ae0",
+      "missing": []
+    }
+  ]
+}
