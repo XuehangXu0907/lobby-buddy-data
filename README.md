@@ -74,5 +74,5 @@ no real resg data. The tests never use the network.
 
 ## 说明
 
-这是 resg.top 公开统计数据的非官方镜像,仅供 Augment Advisor 应用使用。数据版权归
+这是 resg.top 公开统计数据的非官方镜像,仅供 Lobby Buddy 应用使用。数据版权归
 resg.top 所有,文件原样复制,未做任何修改。每天北京时间 10:07 自动更新。
