@@ -65,6 +65,19 @@ jobs:
           set -euo pipefail
           gh release upload data out/manifest.json --clobber
 
+      # The Lobby Buddy plugin's champion win-rate table (Hexdata), copied unchanged from the
+      # plugin repository's data branch, so the app reads every file from this release. A copy
+      # that fails the check is not uploaded; a failure here keeps the last good asset and does
+      # not stop the mirror.
+      - name: Copy the champion win rates
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          gh api -H "Accept: application/vnd.github.raw" \
+            "repos/XuehangXu0907/lobby-buddy/contents/winrates.json?ref=data" > out/winrates.json
+          python winrates.py out/winrates.json
+          gh release upload data out/winrates.json --clobber
+
       - name: Delete obsolete assets
         run: |
           set -euo pipefail

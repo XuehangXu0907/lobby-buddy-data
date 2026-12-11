@@ -24,6 +24,7 @@ Everything lives in the release tagged `data`:
 | `manifest.json` | Index of the mirror (see below). |
 | `versions.js` | resg's `api/v1/versions.js`, unchanged. |
 | `resg-<version>.zip` | One zip per version, for the newest two. |
+| `winrates.json` | The Lobby Buddy plugin's champion win-rate table (see below). |
 
 Zip entries use resg's own paths, so `https://cdn.resg.top/<entry>` is the
 original of each file:
@@ -53,6 +54,12 @@ A champion file that resg answers with 404 is skipped and its id is listed in
 `manifest.json` daily; that also keeps the scheduled workflow from being paused
 for inactivity. A mirror is fresh while `checkedAt` is at most 3 days old.
 
+`winrates.json` is not resg data: it is the champion win and pick rate table that the
+[Lobby Buddy plugin](https://github.com/XuehangXu0907/lobby-buddy) publishes each day from
+[Hexdata](https://hexdata.com.cn) on its `data` branch (数据来源：Hexdata（hexdata.com.cn）). The
+daily job copies it unchanged after `winrates.py` checks it (a JSON table of at least 100
+champions); a copy that fails the check or cannot be read leaves the last good asset in place.
+
 If the `data` release is deleted or an asset is removed or replaced by hand, the
 next run notices: before fetching, the job lists the release's assets with their
 sizes and carries a version forward from the committed `manifest.json` only when
@@ -76,3 +83,5 @@ no real resg data. The tests never use the network.
 
 这是 resg.top 公开统计数据的非官方镜像,仅供 Lobby Buddy 应用使用。数据版权归
 resg.top 所有,文件原样复制,未做任何修改。每天北京时间 10:07 自动更新。
+`winrates.json` 是 Lobby Buddy 插件每天从 Hexdata 生成的英雄胜率表,数据来源：Hexdata（hexdata.com.cn）,
+同样原样复制。
