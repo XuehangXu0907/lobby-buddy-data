@@ -3,8 +3,9 @@
 An unofficial mirror of the public ARAM Mayhem statistics published by
 [resg.top](https://resg.top/), made for the Lobby Buddy app.
 
-The data belongs to resg.top. The files are copied unchanged, byte for byte;
-nothing is edited, merged or recomputed here. This repository is not affiliated
+The data belongs to resg.top. The mirrored files are copied unchanged, byte for
+byte; nothing in them is edited or merged. The one derived file is
+`winrates.json` (see below). This repository is not affiliated
 with resg.top. If you want the statistics for your own use, please go to the
 source.
 
@@ -24,7 +25,7 @@ Everything lives in the release tagged `data`:
 | `manifest.json` | Index of the mirror (see below). |
 | `versions.js` | resg's `api/v1/versions.js`, unchanged. |
 | `resg-<version>.zip` | One zip per version, for the newest two. |
-| `winrates.json` | The Lobby Buddy plugin's champion win-rate table (see below). |
+| `winrates.json` | Champion win and pick rates computed from the mirror, for Lobby Buddy (see below). |
 
 Zip entries use resg's own paths, so `https://cdn.resg.top/<entry>` is the
 original of each file:
@@ -54,11 +55,25 @@ A champion file that resg answers with 404 is skipped and its id is listed in
 `manifest.json` daily; that also keeps the scheduled workflow from being paused
 for inactivity. A mirror is fresh while `checkedAt` is at most 3 days old.
 
-`winrates.json` is not resg data: it is the champion win and pick rate table that the
-[Lobby Buddy plugin](https://github.com/XuehangXu0907/lobby-buddy) publishes each day from
-[Hexdata](https://hexdata.com.cn) on its `data` branch (数据来源：Hexdata（hexdata.com.cn）). The
-daily job copies it unchanged after `winrates.py` checks it (a JSON table of at least 100
-champions); a copy that fails the check or cannot be read leaves the last good asset in place.
+`winrates.json` holds the champion win and pick rates that the
+[Lobby Buddy plugin](https://github.com/XuehangXu0907/lobby-buddy) and the Lobby Buddy app show
+in ARAM Mayhem champion select (数据来源：resg.top). After the zips are uploaded, the daily job
+runs `winrates.py`, which reads `champions.js` from the zip of the newest mirrored version that
+has at least 100,000 games (on a patch only days old, the version before it), after checking
+the zip against `manifest.json`'s `sha256`:
+
+    {
+      "source": "resg.top", "credit": "数据来源：resg.top", "url": "https://resg.top/",
+      "patch": "16.24", "date": "2026-12-11", "collectedAt": "2026-12-11T10:31:50.080Z",
+      "games": 670827, "note": "...",
+      "champions": {"157": {"win": 59.3, "pick": 11.8}}
+    }
+
+`win` is wins / games (resg's `wm` / `tm`) and `pick` the share of games the champion was in
+(`tm` / (all `tm` / 10), ten champions a game), both in percent with one decimal. `date` is
+`collectedAt` in Beijing time. Champions under 1,000 games are left out. With fewer than 150
+champions, or a zip that is missing or differs from the manifest, nothing is uploaded and the
+last good asset stays. (Until 2026-12-11 this file was a copy of a Hexdata table.)
 
 If the `data` release is deleted or an asset is removed or replaced by hand, the
 next run notices: before fetching, the job lists the release's assets with their
@@ -75,6 +90,7 @@ then Enable.
 
     python -m unittest discover -s tests -v
     python fetch.py --out out --previous manifest.json --present present.txt --source-dir tests/fixtures/resg
+    python winrates.py --manifest out/manifest.json --zips out --out out/winrates.json
 
 The fixtures are small synthetic files shaped like resg's modules; they contain
 no real resg data. The tests never use the network.
@@ -83,5 +99,5 @@ no real resg data. The tests never use the network.
 
 这是 resg.top 公开统计数据的非官方镜像,仅供 Lobby Buddy 应用使用。数据版权归
 resg.top 所有,文件原样复制,未做任何修改。每天北京时间 10:07 自动更新。
-`winrates.json` 是 Lobby Buddy 插件每天从 Hexdata 生成的英雄胜率表,数据来源：Hexdata（hexdata.com.cn）,
-同样原样复制。
+`winrates.json` 是从镜像算出的英雄胜率和选取率（数据来源：resg.top）,供 Lobby Buddy 插件和应用
+在海克斯大乱斗选英雄时显示;这是唯一一份经过计算的文件。
