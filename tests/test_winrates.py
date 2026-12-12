@@ -33,8 +33,9 @@ def resg_zip(version, champion_items):
     return fetch._pack({f"api/v1/versions/{version}/champions.js": module.encode("utf-8")})
 
 
-def mirror(versions):
-    """(manifest, zips by asset name) for [(version, collectedAt, items)], newest first."""
+def mirror(versions, checked="2026-12-20T00:00:00Z"):
+    """(manifest, zips by asset name) for [(version, collectedAt, items)], newest first, checked at `checked`
+    (by default long after 16.24's 7th day)."""
     entries, zips = [], {}
     for version, collected, champion_items in versions:
         data = resg_zip(version, champion_items)
@@ -42,7 +43,7 @@ def mirror(versions):
         zips[asset] = data
         entries.append({"version": version, "collectedAt": collected, "asset": asset,
                         "size": len(data), "sha256": hashlib.sha256(data).hexdigest(), "missing": []})
-    return {"schema": 1, "versions": entries}, zips
+    return {"schema": 1, "checkedAt": checked, "versions": entries}, zips
 
 
 class CheckTests(unittest.TestCase):
@@ -118,21 +119,41 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(data["champions"]["1"], {"win": 50.0, "pick": 6.3})
         self.assertIsNone(winrates.check(winrates.format_data(data)))
 
-    def test_a_new_patch_under_100000_games_uses_the_one_before(self):
-        manifest, zips = mirror([("16.24", "2026-12-10T19:21:57.692Z", items(games=6_000)),
-                                 ("16.23", "2026-12-08T19:06:07.208Z", items(games=90_000, wins=40_500))])
+    def test_before_the_new_patchs_seventh_day_the_one_before_is_used(self):
+        # 16.24 began when 16.23 stopped growing (2026-12-08 19:06:07 UTC); its 7th day starts six days later.
+        manifest, zips = mirror([("16.24", "2026-12-10T19:21:57.692Z", items(games=90_000)),
+                                 ("16.23", "2026-12-08T19:06:07.208Z", items(games=90_000, wins=40_500))],
+                                checked="2026-12-14T19:06:07.207Z")
         data = winrates.build(manifest, zips.get)
         self.assertEqual([data["patch"], data["date"], data["games"]], ["16.23", "2026-12-09", 1_440_000])
         self.assertEqual(data["champions"]["1"]["win"], 45.0)
+
+    def test_from_the_new_patchs_seventh_day_it_is_used_even_with_few_games(self):
+        manifest, zips = mirror([("16.24", "2026-12-14T18:00:00Z", items(games=6_000)),
+                                 ("16.23", "2026-12-08T19:06:07.208Z", items(games=90_000))],
+                                checked="2026-12-14T19:06:07.208Z")
+        data = winrates.build(manifest, zips.get)
+        self.assertEqual([data["patch"], data["games"]], ["16.24", 96_000])
+
+    def test_without_a_check_time_nothing_is_published(self):
+        manifest, zips = mirror([("16.24", "2026-12-10T19:21:57.692Z", items(games=10_000))])
+        del manifest["checkedAt"]
+        with self.assertRaises(KeyError):
+            winrates.build(manifest, zips.get)
 
     def test_versions_are_taken_newest_first_by_collected_time(self):
         manifest, zips = mirror([("16.23", "2026-12-08T19:06:07.208Z", items(games=90_000)),
                                  ("16.24", "2026-12-10T19:21:57.692Z", items(games=10_000))])
         self.assertEqual(winrates.build(manifest, zips.get)["patch"], "16.24")
 
-    def test_no_version_with_enough_games_publishes_nothing(self):
-        manifest, zips = mirror([("16.24", "2026-12-10T19:21:57.692Z", items(games=6_000))])
-        with self.assertRaisesRegex(ValueError, "100000 games"):
+    def test_a_single_version_is_used_at_once(self):
+        manifest, zips = mirror([("16.24", "2026-12-10T19:21:57.692Z", items(games=6_000))],
+                                checked="2026-12-10T20:00:00Z")
+        self.assertEqual(winrates.build(manifest, zips.get)["patch"], "16.24")
+
+    def test_no_version_publishes_nothing(self):
+        manifest, zips = mirror([])
+        with self.assertRaisesRegex(ValueError, "no mirrored version"):
             winrates.build(manifest, zips.get)
 
     def test_too_few_champions_publishes_nothing(self):

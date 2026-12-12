@@ -58,9 +58,9 @@ for inactivity. A mirror is fresh while `checkedAt` is at most 3 days old.
 `winrates.json` holds the champion win and pick rates that the
 [Lobby Buddy plugin](https://github.com/XuehangXu0907/lobby-buddy) and the Lobby Buddy app show
 in ARAM Mayhem champion select (数据来源：resg.top). After the zips are uploaded, the daily job
-runs `winrates.py`, which reads `champions.js` from the zip of the newest mirrored version that
-has at least 100,000 games (on a patch only days old, the version before it), after checking
-the zip against `manifest.json`'s `sha256`:
+runs `winrates.py`, which reads `champions.js` from the zip of the newest mirrored version from
+its 7th day on (before that, the version before it; a version counts as begun when the previous
+one was collected for the last time), after checking the zip against `manifest.json`'s `sha256`:
 
     {
       "source": "resg.top", "credit": "数据来源：resg.top", "url": "https://resg.top/",
@@ -100,4 +100,4 @@ no real resg data. The tests never use the network.
 这是 resg.top 公开统计数据的非官方镜像,仅供 Lobby Buddy 应用使用。数据版权归
 resg.top 所有,文件原样复制,未做任何修改。每天北京时间 10:07 自动更新。
 `winrates.json` 是从镜像算出的英雄胜率和选取率（数据来源：resg.top）,供 Lobby Buddy 插件和应用
-在海克斯大乱斗选英雄时显示;这是唯一一份经过计算的文件。
+在海克斯大乱斗选英雄时显示;这是唯一一份经过计算的文件。新版本从第 7 天起才使用,之前用上一个版本。

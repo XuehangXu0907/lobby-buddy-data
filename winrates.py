@@ -2,9 +2,10 @@
 
 The Lobby Buddy plugin and app show these numbers in ARAM Mayhem champion select. The daily
 job runs this after the zips are on the release: it reads champions.js of the newest mirrored
-version that has at least 100,000 games (a patch only days old has fewer: then the version
-before it), from that version's resg-<version>.zip, after checking the zip against the
-manifest's sha256. Per champion:
+version from its 7th day on (before that, the version before it), from that version's
+resg-<version>.zip, after checking the zip against the manifest's sha256. A version counts as
+begun at the previous version's last collection (that one stops growing when the patch
+changes); "now" is the manifest's checkedAt. Per champion:
 
 - win: wins / games (resg's `wm` / `tm`), in percent with one decimal, rounded half up;
 - pick: the share of games the champion was in (`tm` / (all `tm` / 10), ten champions a game),
@@ -33,7 +34,8 @@ from fetch import _time_key, parse_module
 SOURCE = "resg.top"
 CREDIT = "数据来源：resg.top"
 URL = "https://resg.top/"
-MIN_GAMES = 100_000
+# The user's rule (2026-12-11): a new version is used from its 7th day, six days after it began.
+NEW_VERSION_WAIT = timedelta(days=6)
 MIN_CHAMPION_GAMES = 1_000
 MIN_BUILD_CHAMPIONS = 150
 BEIJING = timezone(timedelta(hours=8))
@@ -110,37 +112,45 @@ def _items(version, data):
     return found
 
 
-def build(manifest, read_zip):
-    """The table from the newest version with enough games; read_zip(asset) gives a zip's
-    bytes or None. Raises ValueError when nothing may be published."""
+def choose(manifest):
+    """The manifest entry in use at its checkedAt: the newest version from its 7th day on, else
+    the one before it. Raises KeyError without checkedAt, ValueError without versions."""
+    now = _time_key(manifest["checkedAt"])
     versions = sorted(manifest.get("versions", []), key=lambda v: _time_key(v["collectedAt"]), reverse=True)
-    for entry in versions:
-        version, asset = entry["version"], entry["asset"]
-        data = read_zip(asset)
-        if data is None:
-            raise ValueError(f"{asset} is not there")
-        if hashlib.sha256(data).hexdigest() != entry["sha256"]:
-            raise ValueError(f"{asset} does not match the manifest's sha256")
-        champions, games = rates(_items(version, data))
-        if games < MIN_GAMES:
-            continue
-        if len(champions) < MIN_BUILD_CHAMPIONS:
-            raise ValueError(f"{version}: only {len(champions)} champions with {MIN_CHAMPION_GAMES} games")
-        collected = entry["collectedAt"]
-        return {
-            "source": SOURCE,
-            "credit": CREDIT,
-            "url": URL,
-            "patch": version,
-            "date": _time_key(collected).astimezone(BEIJING).strftime("%Y-%m-%d"),
-            "collectedAt": collected,
-            "games": round(games),
-            "note": (f"ARAM Mayhem win and pick rates computed from resg.top's champion table for patch {version} "
-                     f"(api/v1/versions/{version}/champions.js in {asset} on this release). Pick rate is the share "
-                     f"of games a champion was in; champions under {MIN_CHAMPION_GAMES} games are left out."),
-            "champions": champions,
-        }
-    raise ValueError(f"no mirrored version has {MIN_GAMES} games")
+    if not versions:
+        raise ValueError("no mirrored version")
+    if len(versions) > 1 and now < _time_key(versions[1]["collectedAt"]) + NEW_VERSION_WAIT:
+        return versions[1]
+    return versions[0]
+
+
+def build(manifest, read_zip):
+    """The table from the version in use (see choose); read_zip(asset) gives a zip's bytes or
+    None. Raises ValueError (KeyError without checkedAt) when nothing may be published."""
+    entry = choose(manifest)
+    version, asset = entry["version"], entry["asset"]
+    data = read_zip(asset)
+    if data is None:
+        raise ValueError(f"{asset} is not there")
+    if hashlib.sha256(data).hexdigest() != entry["sha256"]:
+        raise ValueError(f"{asset} does not match the manifest's sha256")
+    champions, games = rates(_items(version, data))
+    if len(champions) < MIN_BUILD_CHAMPIONS:
+        raise ValueError(f"{version}: only {len(champions)} champions with {MIN_CHAMPION_GAMES} games")
+    collected = entry["collectedAt"]
+    return {
+        "source": SOURCE,
+        "credit": CREDIT,
+        "url": URL,
+        "patch": version,
+        "date": _time_key(collected).astimezone(BEIJING).strftime("%Y-%m-%d"),
+        "collectedAt": collected,
+        "games": round(games),
+        "note": (f"ARAM Mayhem win and pick rates computed from resg.top's champion table for patch {version} "
+                 f"(api/v1/versions/{version}/champions.js in {asset} on this release). Pick rate is the share "
+                 f"of games a champion was in; champions under {MIN_CHAMPION_GAMES} games are left out."),
+        "champions": champions,
+    }
 
 
 def format_data(data):
