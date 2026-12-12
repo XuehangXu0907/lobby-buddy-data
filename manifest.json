@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "checkedAt": "2026-12-11T18:19:19Z",
+  "checkedAt": "2026-12-12T04:06:01Z",
   "source": "https://cdn.resg.top/",
   "versionsFile": {
     "asset": "versions.js",
@@ -14,7 +14,8 @@
       "asset": "resg-16.24.zip",
       "size": 5273687,
       "sha256": "ed19f810652406e59bbeba986e44e7ae804c3be1c286d423f34aea3dced5918e",
-      "missing": []
+      "missing": [],
+      "firstSeenAt": "2026-12-11T18:19:19Z"
     },
     {
       "version": "16.23",
@@ -22,7 +23,8 @@
       "asset": "resg-16.23.zip",
       "size": 8933182,
       "sha256": "d456613d558e597af3fd811bb85af5780e74bca97490a876df6c3a5c330c6ae0",
-      "missing": []
+      "missing": [],
+      "firstSeenAt": "2026-12-11T18:19:19Z"
     }
   ]
 }
