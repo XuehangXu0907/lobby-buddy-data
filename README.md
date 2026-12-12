@@ -47,11 +47,16 @@ A champion file that resg answers with 404 is skipped and its id is listed in
       "versionsFile": {"asset": "versions.js", "size": 0, "sha256": "..."},
       "versions": [
         {"version": "16.24", "collectedAt": "...", "asset": "resg-16.24.zip",
-         "size": 0, "sha256": "...", "missing": []}
+         "size": 0, "sha256": "...", "missing": [], "firstSeenAt": "2026-12-10T02:07:31Z"}
       ]
     }
 
-`sha256` is lowercase hex. `checkedAt` changes on every run, so the job commits
+`sha256` is lowercase hex. `firstSeenAt` is the run that first found the version at resg and
+stays the same on later runs (a version already mirrored before the field existed gets the
+previous run's `checkedAt`). Every run reads resg's version list and logs it, for example
+`resg lists 16.24 (collected ...), 16.23 (collected ...)` and `new version: none`; a version seen
+for the first time is also shown as a "New resg version" notice on the workflow run's page.
+`checkedAt` changes on every run, so the job commits
 `manifest.json` daily; that also keeps the scheduled workflow from being paused
 for inactivity. A mirror is fresh while `checkedAt` is at most 3 days old.
 
@@ -59,8 +64,9 @@ for inactivity. A mirror is fresh while `checkedAt` is at most 3 days old.
 [Lobby Buddy plugin](https://github.com/XuehangXu0907/lobby-buddy) and the Lobby Buddy app show
 in ARAM Mayhem champion select (数据来源：resg.top). After the zips are uploaded, the daily job
 runs `winrates.py`, which reads `champions.js` from the zip of the newest mirrored version from
-its 7th day on (before that, the version before it; a version counts as begun when the previous
-one was collected for the last time), after checking the zip against `manifest.json`'s `sha256`:
+its 7th day on (before that, the version before it; a version counts as begun at the earlier of
+the previous one's last collection and its own `firstSeenAt`), after checking the zip against
+`manifest.json`'s `sha256`:
 
     {
       "source": "resg.top", "credit": "数据来源：resg.top", "url": "https://resg.top/",
@@ -100,4 +106,6 @@ no real resg data. The tests never use the network.
 这是 resg.top 公开统计数据的非官方镜像,仅供 Lobby Buddy 应用使用。数据版权归
 resg.top 所有,文件原样复制,未做任何修改。每天北京时间 10:07 自动更新。
 `winrates.json` 是从镜像算出的英雄胜率和选取率（数据来源：resg.top）,供 Lobby Buddy 插件和应用
-在海克斯大乱斗选英雄时显示;这是唯一一份经过计算的文件。新版本从第 7 天起才使用,之前用上一个版本。
+在海克斯大乱斗选英雄时显示;这是唯一一份经过计算的文件。新版本从第 7 天起才使用,之前用上一个版本;
+第 1 天取上一个版本最后一次采集和镜像第一次发现新版本(`firstSeenAt`)中较早的时间。每次运行都会在日志里
+列出 resg 当前的版本,发现新版本时在运行页面上显示提示。

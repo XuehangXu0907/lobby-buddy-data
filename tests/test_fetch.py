@@ -1,3 +1,4 @@
+import contextlib
 import hashlib
 import http.client
 import io
@@ -128,6 +129,41 @@ class BuildTests(unittest.TestCase):
         r = fetch.build(self.source, previous, NOW, {})
         self.assertEqual(r.obsolete, ["resg-16.22.zip"])
 
+    def test_a_version_seen_for_the_first_time_records_when(self):
+        r = fetch.build(self.source, {}, NOW, {})
+        self.assertEqual({v["version"]: v["firstSeenAt"] for v in r.manifest["versions"]},
+                         {"16.24": NOW_ISO, "16.23": NOW_ISO})
+        self.assertEqual(r.new, ["16.24", "16.23"])
+
+    def test_first_seen_is_kept_on_later_runs_also_when_repacked(self):
+        first = fetch.build(self.source, {}, NOW, {})
+        later = datetime(2026, 12, 11, 2, 7, 0, tzinfo=timezone.utc)
+        for present in (self.present_of(first), {}):  # carried forward, then packed again
+            r = fetch.build(self.source, first.manifest, later, present)
+            self.assertEqual(r.new, [])
+            self.assertEqual([v["firstSeenAt"] for v in r.manifest["versions"]], [NOW_ISO, NOW_ISO])
+
+    def test_a_version_known_before_first_seen_was_recorded_counts_from_that_check(self):
+        first = fetch.build(self.source, {}, NOW, {})
+        previous = json.loads(json.dumps(first.manifest))
+        previous["checkedAt"] = "2026-12-09T02:07:00Z"
+        for v in previous["versions"]:
+            del v["firstSeenAt"]
+        later = datetime(2026, 12, 11, 2, 7, 0, tzinfo=timezone.utc)
+        r = fetch.build(self.source, previous, later, self.present_of(first))
+        self.assertEqual(r.new, [])
+        self.assertEqual([v["firstSeenAt"] for v in r.manifest["versions"]],
+                         ["2026-12-09T02:07:00Z", "2026-12-09T02:07:00Z"])
+
+    def test_a_new_version_next_to_a_known_one(self):
+        previous = {"checkedAt": "2026-12-01T02:07:00Z", "versions": [
+            {"version": "16.23", "collectedAt": "2026-11-20T08:00:00Z", "asset": "resg-16.23.zip",
+             "size": 1, "sha256": "x", "missing": [], "firstSeenAt": "2026-11-06T02:07:00Z"}]}
+        r = fetch.build(self.source, previous, NOW, {"resg-16.23.zip": 1})
+        self.assertEqual(r.new, ["16.24"])
+        self.assertEqual({v["version"]: v["firstSeenAt"] for v in r.manifest["versions"]},
+                         {"16.24": NOW_ISO, "16.23": "2026-11-06T02:07:00Z"})
+
     def test_manifest_hashes_match_files(self):
         r = fetch.build(self.source, {}, NOW, {})
         for v in r.manifest["versions"]:
@@ -138,6 +174,37 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(vf["asset"], "versions.js")
         self.assertEqual(vf["sha256"], hashlib.sha256(r.files["versions.js"]).hexdigest())
         self.assertEqual(vf["size"], len(r.files["versions.js"]))
+
+
+class MainTests(unittest.TestCase):
+    def run_main(self, tmp, previous=None):
+        prev = Path(tmp) / "previous.json"
+        if previous is not None:
+            prev.write_text(json.dumps(previous), "utf-8")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = fetch.main(["--out", str(Path(tmp) / "out"), "--previous", str(prev),
+                               "--present", str(Path(tmp) / "present.txt"), "--source-dir", str(FIXTURES)])
+        self.assertEqual(code, 0)
+        return buf.getvalue().splitlines()
+
+    def test_each_run_names_the_listed_versions_and_any_new_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lines = self.run_main(tmp, {"checkedAt": "2026-12-01T02:07:00Z", "versions": [
+                {"version": "16.23", "collectedAt": "2026-11-20T08:00:00Z", "asset": "resg-16.23.zip",
+                 "size": 1, "sha256": "x", "missing": [], "firstSeenAt": "2026-11-06T02:07:00Z"}]})
+        self.assertIn("resg lists 16.24 (collected 2026-12-05T08:00:00Z), 16.23 (collected 2026-11-20T08:00:00Z)",
+                      lines)
+        self.assertIn("new version: 16.24", lines)
+        self.assertTrue(any(l.startswith("::notice title=New resg version::16.24 first seen ") for l in lines))
+
+    def test_a_run_without_a_new_version_says_so(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.run_main(tmp)
+            manifest = json.loads((Path(tmp) / "out" / "manifest.json").read_text("utf-8"))
+            lines = self.run_main(tmp, manifest)
+        self.assertIn("new version: none", lines)
+        self.assertFalse(any(l.startswith("::notice") for l in lines))
 
 
 class FakeResponse:

@@ -34,15 +34,17 @@ def resg_zip(version, champion_items):
 
 
 def mirror(versions, checked="2026-12-20T00:00:00Z"):
-    """(manifest, zips by asset name) for [(version, collectedAt, items)], newest first, checked at `checked`
-    (by default long after 16.24's 7th day)."""
+    """(manifest, zips by asset name) for [(version, collectedAt, items[, firstSeenAt])], newest first,
+    checked at `checked` (by default long after 16.24's 7th day)."""
     entries, zips = [], {}
-    for version, collected, champion_items in versions:
+    for version, collected, champion_items, *first_seen in versions:
         data = resg_zip(version, champion_items)
         asset = f"resg-{version}.zip"
         zips[asset] = data
         entries.append({"version": version, "collectedAt": collected, "asset": asset,
                         "size": len(data), "sha256": hashlib.sha256(data).hexdigest(), "missing": []})
+        if first_seen:
+            entries[-1]["firstSeenAt"] = first_seen[0]
     return {"schema": 1, "checkedAt": checked, "versions": entries}, zips
 
 
@@ -134,6 +136,20 @@ class BuildTests(unittest.TestCase):
                                 checked="2026-12-14T19:06:07.208Z")
         data = winrates.build(manifest, zips.get)
         self.assertEqual([data["patch"], data["games"]], ["16.24", 96_000])
+
+    def test_a_new_patch_first_seen_before_the_old_one_stopped_counts_from_its_first_sighting(self):
+        # 16.23 still grows after 16.24 appeared (2026-12-09 02:07): the 7th day starts 2026-12-15 02:07.
+        versions = [("16.24", "2026-12-14T18:00:00Z", items(games=6_000), "2026-12-09T02:07:00Z"),
+                    ("16.23", "2026-12-14T12:00:00Z", items(games=90_000))]
+        for checked, patch in (("2026-12-15T02:06:59Z", "16.23"), ("2026-12-15T02:07:00Z", "16.24")):
+            manifest, zips = mirror(versions, checked=checked)
+            self.assertEqual(winrates.build(manifest, zips.get)["patch"], patch, checked)
+
+    def test_a_first_sighting_after_the_old_patch_stopped_changes_nothing(self):
+        manifest, zips = mirror([("16.24", "2026-12-10T19:21:57.692Z", items(games=90_000), "2026-12-10T02:07:00Z"),
+                                 ("16.23", "2026-12-08T19:06:07.208Z", items(games=90_000))],
+                                checked="2026-12-14T19:06:07.208Z")
+        self.assertEqual(winrates.build(manifest, zips.get)["patch"], "16.24")
 
     def test_without_a_check_time_nothing_is_published(self):
         manifest, zips = mirror([("16.24", "2026-12-10T19:21:57.692Z", items(games=10_000))])

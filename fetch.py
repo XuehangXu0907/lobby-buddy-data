@@ -22,7 +22,8 @@ PREFIX = "export default"
 VERSION_RE = re.compile(r"^[0-9A-Za-z._-]+$")
 ZIP_TIME = (1980, 1, 1, 0, 0, 0)
 
-Result = namedtuple("Result", "manifest files obsolete changed")
+# new: kept versions this run sees for the first time; listing: resg's versions, newest first.
+Result = namedtuple("Result", "manifest files obsolete changed new listing")
 
 
 class NotFound(Exception):
@@ -155,7 +156,11 @@ def _fetch_version(source, version):
 
 def build(source, previous, now, present):
     """present maps the release's asset names to their sizes; an entry of the previous
-    manifest is carried forward only when its asset is there with the same size."""
+    manifest is carried forward only when its asset is there with the same size.
+
+    Each kept version carries firstSeenAt, the first run that found it at resg: now for a version
+    the previous manifest lacks, else the previous value (or, from a manifest written before
+    firstSeenAt existed, its checkedAt: the version was seen no later than that)."""
     versions_bytes = source.get("api/v1/versions.js")
     listing = parse_module(versions_bytes.decode("utf-8"))
     if not isinstance(listing, list):
@@ -163,17 +168,22 @@ def build(source, previous, now, present):
     for v in listing:
         if not isinstance(v, dict) or not VERSION_RE.match(str(v.get("version", ""))):
             raise ValueError("versions.js has an invalid version entry")
-    newest = sorted(listing, key=lambda v: _time_key(v["collectedAt"]), reverse=True)[:KEEP_VERSIONS]
+    ordered = sorted(listing, key=lambda v: _time_key(v["collectedAt"]), reverse=True)
+    newest = ordered[:KEEP_VERSIONS]
 
     old = {e["version"]: e for e in (previous or {}).get("versions", [])}
+    known_since = (previous or {}).get("checkedAt") or _iso(now)
     files = {"versions.js": versions_bytes}
-    entries_out, changed = [], []
+    entries_out, changed, new = [], [], []
     for v in newest:
         name, collected = v["version"], v["collectedAt"]
         prev = old.get(name)
+        if prev is None:
+            new.append(name)
+        first_seen = (prev.get("firstSeenAt") or known_since) if prev else _iso(now)
         if (prev and prev.get("collectedAt") == collected
                 and present.get(prev.get("asset")) == prev.get("size")):
-            entries_out.append(prev)
+            entries_out.append(dict(prev, firstSeenAt=first_seen))
             continue
         entries, missing = _fetch_version(source, name)
         data = _pack(entries)
@@ -181,7 +191,8 @@ def build(source, previous, now, present):
         files[asset] = data
         changed.append(asset)
         entries_out.append({"version": name, "collectedAt": collected, "asset": asset,
-                            "size": len(data), "sha256": _sha256(data), "missing": missing})
+                            "size": len(data), "sha256": _sha256(data), "missing": missing,
+                            "firstSeenAt": first_seen})
 
     kept = {e["asset"] for e in entries_out}
     obsolete = sorted(e["asset"] for e in old.values() if e["asset"] not in kept)
@@ -193,7 +204,7 @@ def build(source, previous, now, present):
                          "sha256": _sha256(versions_bytes)},
         "versions": entries_out,
     }
-    return Result(manifest, files, obsolete, changed)
+    return Result(manifest, files, obsolete, changed, new, ordered)
 
 
 def read_present(path):
@@ -231,6 +242,12 @@ def main(argv=None):
     (out / "obsolete.txt").write_text("".join(n + "\n" for n in result.obsolete), "utf-8")
     print(f"checked {result.manifest['checkedAt']}: {len(result.changed)} changed "
           f"({', '.join(result.changed) or 'none'}), {len(result.obsolete)} obsolete")
+    print("resg lists " + ", ".join(f"{v['version']} (collected {v['collectedAt']})" for v in result.listing))
+    print(f"new version: {', '.join(result.new) or 'none'}")
+    seen = {v["version"]: v["firstSeenAt"] for v in result.manifest["versions"]}
+    for name in result.new:
+        # An annotation on the workflow run's page.
+        print(f"::notice title=New resg version::{name} first seen {seen[name]}")
     return 0
 
 

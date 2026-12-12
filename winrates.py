@@ -4,8 +4,9 @@ The Lobby Buddy plugin and app show these numbers in ARAM Mayhem champion select
 job runs this after the zips are on the release: it reads champions.js of the newest mirrored
 version from its 7th day on (before that, the version before it), from that version's
 resg-<version>.zip, after checking the zip against the manifest's sha256. A version counts as
-begun at the previous version's last collection (that one stops growing when the patch
-changes); "now" is the manifest's checkedAt. Per champion:
+begun at the earlier of the previous version's last collection (that one stops growing when
+the patch changes) and the mirror run that first found it (its firstSeenAt); "now" is the
+manifest's checkedAt. Per champion:
 
 - win: wins / games (resg's `wm` / `tm`), in percent with one decimal, rounded half up;
 - pick: the share of games the champion was in (`tm` / (all `tm` / 10), ten champions a game),
@@ -119,9 +120,12 @@ def choose(manifest):
     versions = sorted(manifest.get("versions", []), key=lambda v: _time_key(v["collectedAt"]), reverse=True)
     if not versions:
         raise ValueError("no mirrored version")
-    if len(versions) > 1 and now < _time_key(versions[1]["collectedAt"]) + NEW_VERSION_WAIT:
-        return versions[1]
-    return versions[0]
+    if len(versions) == 1:
+        return versions[0]
+    began = _time_key(versions[1]["collectedAt"])
+    if versions[0].get("firstSeenAt"):
+        began = min(began, _time_key(versions[0]["firstSeenAt"]))
+    return versions[0] if now >= began + NEW_VERSION_WAIT else versions[1]
 
 
 def build(manifest, read_zip):
