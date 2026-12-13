@@ -1,19 +1,19 @@
 {
   "schema": 1,
-  "checkedAt": "2026-12-12T16:49:01Z",
+  "checkedAt": "2026-12-13T15:52:55Z",
   "source": "https://cdn.resg.top/",
   "versionsFile": {
     "asset": "versions.js",
     "size": 199,
-    "sha256": "a567e094ae82f4c3318938498a2cea5695a743aa17f744629829341e7bbd3751"
+    "sha256": "13bef0649e067071a3a64ea743a7106aff8798e401b44ec1afe17b3479157f56"
   },
   "versions": [
     {
       "version": "16.24",
-      "collectedAt": "2026-12-11T10:31:50.080Z",
+      "collectedAt": "2026-12-12T18:39:21.618Z",
       "asset": "resg-16.24.zip",
-      "size": 5273687,
-      "sha256": "ed19f810652406e59bbeba986e44e7ae804c3be1c286d423f34aea3dced5918e",
+      "size": 5725352,
+      "sha256": "28982b21c887852caa565edcc75eae923ab6141e9c95bec11ac97b25c0429585",
       "missing": [],
       "firstSeenAt": "2026-12-11T18:19:19Z"
     },
