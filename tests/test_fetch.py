@@ -7,6 +7,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import urllib.error
 import zipfile
 from datetime import datetime, timezone
@@ -41,6 +42,9 @@ class ParseModuleTests(unittest.TestCase):
 class BuildTests(unittest.TestCase):
     def setUp(self):
         self.source = fetch.DirSource(FIXTURES)
+        small = patch.object(fetch, "MIN_SHOP_CHAMPIONS", 2)
+        small.start()
+        self.addCleanup(small.stop)
 
     def test_build_packs_newest_two_versions_with_resg_paths(self):
         r = fetch.build(self.source, {}, NOW, {})
@@ -70,9 +74,98 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(r.manifest["checkedAt"], "2026-12-11T02:07:00Z")
         self.assertEqual(set(r.files), {"versions.js"})
 
+    def complete_roster(self, root):
+        # The shared fixture deliberately omits a regular champion module.
+        (root / "api/v1/versions/16.24/champions/1.ac.js").write_text(
+            'export default {"id":1,"augments":[]};', "utf-8")
+
+    def top10(self, root, stamp, corrupt=None):
+        dest = root / "api/v1/skill/16.24"
+        (dest / "top10/champions").mkdir(parents=True, exist_ok=True)
+
+        def write(name, obj):
+            (dest / name).write_text("export default " + json.dumps(obj) + ";", "utf-8")
+
+        sample = {"champions": 2, "totalGames": 25}
+        write("meta.js", {"version": "16.24", "generatedAt": stamp,
+                          "bands": {"top10": sample}})
+        heroes = [{"id": i, "skillBand": "top10", "tm": 9} for i in (1, 2)]
+        write("top10/champions.js", {"skillBand": "top10", "items": heroes, "sample": sample})
+        for hero in heroes:
+            doc = {"champion": hero, "skillBand": "top10",
+                   "si": [[1, [1036], 9, 5, 5556]], "b": {"BOOTS": [[1, [3111], 9, 5, 5556]]},
+                   "ia": {"items": [[3031, 9, 5, 5556]], "combos": {"1": [[3031, [3031], 9, 5, 5556]]},
+                          "coverage": {"summarySamples": 9, "generatedAt": stamp}}}
+            if hero["id"] == 2 and corrupt:
+                corrupt(doc)
+            write(f"top10/champions/{hero['id']}.js", doc)
+
+    def test_skill_updates_without_changing_ordinary_modules(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "resg"
+            shutil.copytree(FIXTURES, root)
+            source = fetch.DirSource(root)
+            self.complete_roster(root)
+            old = fetch.build(source, {}, NOW, {})
+            self.top10(root, NOW_ISO)
+            new = fetch.build(source, old.manifest, NOW, self.present_of(old))
+            first = new.manifest["versions"][0]
+            shop = first["shopTop10"]
+            self.assertEqual(new.changed, [shop["asset"]])
+            self.assertEqual(shop["generatedAt"], NOW_ISO)
+            self.assertEqual(shop["champions"], 2)
+            self.assertEqual(first["sha256"], old.manifest["versions"][0]["sha256"])
+            self.assertNotIn(first["asset"], new.files)
+            content = new.files[shop["asset"]]
+            self.assertEqual(len(content), shop["size"])
+            self.assertEqual(hashlib.sha256(content).hexdigest(), shop["sha256"])
+            current = read_zip(content)
+            self.assertIn("api/v1/skill/16.24/top10/champions/2.js", current)
+            self.assertTrue(all(n.startswith("api/v1/skill/16.24/") for n in current))
+            self.assertFalse(fetch.build(source, new.manifest, NOW, self.present_of(new)).changed)
+            self.top10(root, "2026-12-11T01:00:00Z", lambda doc: doc.update(skillBand="top40"))
+            with contextlib.redirect_stderr(io.StringIO()):
+                rejected = fetch.build(source, new.manifest, NOW, self.present_of(new))
+            self.assertEqual(rejected.manifest["versions"], new.manifest["versions"])
+            self.assertFalse(rejected.changed)
+            self.top10(root, "2026-12-11T01:00:00Z")
+            updated = fetch.build(source, new.manifest, NOW, self.present_of(new))
+            second = updated.manifest["versions"][0]["shopTop10"]
+            self.assertEqual(updated.changed, [second["asset"]])
+            self.assertEqual(second["generatedAt"], "2026-12-11T01:00:00Z")
+            self.assertNotEqual(second["asset"], shop["asset"])
+            self.assertEqual(updated.obsolete, [shop["asset"]])
+            present = self.present_of(updated)
+            present[second["asset"]] -= 1
+            repaired = fetch.build(source, updated.manifest, NOW, present)
+            self.assertEqual(repaired.changed, [second["asset"]])
+            self.assertEqual(repaired.files[second["asset"]], updated.files[second["asset"]])
+            self.assertFalse(repaired.obsolete)
+
+    def test_incomplete_skill_index_never_mixes_with_full_sample(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "resg"
+            shutil.copytree(FIXTURES, root)
+            self.complete_roster(root)
+            self.top10(root, NOW_ISO, lambda doc: doc["ia"]["coverage"].update(generatedAt="old"))
+            with contextlib.redirect_stderr(io.StringIO()):
+                result = fetch.build(fetch.DirSource(root), {}, NOW, {})
+            self.assertNotIn("shopTop10", result.manifest["versions"][0])
+            self.assertFalse(any("top10" in n for n in result.files))
+
+    def test_invalid_equipment_cannot_replace_good_data(self):
+        self.assertTrue(fetch._shop_rows([[3031, 9, 5, 5556]], single=True))
+        self.assertFalse(fetch._shop_rows([[3031, 9, 5, 4999]], single=True))
+        self.assertFalse(fetch._shop_rows([[3031, [0], 9, 5, 5556]]))
+        self.assertFalse(fetch._shop_rows([[3031, [3031], 0, 0, 0]]))
+        self.assertFalse(fetch._shop_rows([[3031, [3031], 12, 14, 11667]]))
+        self.assertFalse(fetch._shop_rows([[3031, [3031], 9, 5]]))
+        self.assertFalse(fetch._shop_rows([]))
+
     @staticmethod
     def present_of(result):
-        return {v["asset"]: v["size"] for v in result.manifest["versions"]}
+        return {asset["asset"]: asset["size"] for v in result.manifest["versions"]
+                for asset in [v, v.get("shopTop10")] if asset}
 
     def test_build_rebuilds_versions_missing_or_resized_on_the_release(self):
         first = fetch.build(self.source, {}, NOW, {})

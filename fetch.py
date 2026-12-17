@@ -17,6 +17,7 @@ from pathlib import Path
 BASE_URL = "https://cdn.resg.top/"
 USER_AGENT = "lobby-buddy-data-mirror/1"
 KEEP_VERSIONS = 2
+MIN_SHOP_CHAMPIONS = 150
 RETRY_WAITS = (2, 4, 8)
 PREFIX = "export default"
 VERSION_RE = re.compile(r"^[0-9A-Za-z._-]+$")
@@ -130,6 +131,111 @@ def _pack(entries):
     return buf.getvalue()
 
 
+def _skill_head(source, version):
+    """Check the optional skill snapshot independently of the main collection."""
+    path = f"api/v1/skill/{version}/meta.js"
+    try:
+        raw = source.get(path)
+        meta = parse_module(raw.decode("utf-8-sig"))
+        if not isinstance(meta, dict) or meta.get("version") != version:
+            return None
+        sample = meta.get("bands", {}).get("top10")
+        if not isinstance(sample, dict) or not sample.get("champions"):
+            return None
+        _time_key(meta["generatedAt"])
+        return path, raw, meta
+    except NotFound:
+        return None
+    except (Unavailable, ValueError, KeyError, TypeError, AttributeError) as exc:
+        print(f"{version}: no usable skill metadata: {exc}", file=sys.stderr)
+        return None
+
+
+def _shop_rows(rows, single=False):
+    """Require usable IDs, sample sizes and matching wins in basis points."""
+    if not isinstance(rows, list) or not rows or len(rows) > 160:
+        return False
+    offset = 1 if single else 2
+    for row in rows:
+        if not isinstance(row, list) or len(row) < offset + 3:
+            return False
+        ids = [row[0]] if single else row[1]
+        if (not isinstance(ids, list) or not 1 <= len(ids) <= 6
+                or not all(type(item) is int and 0 < item < 1_000_000 for item in ids)):
+            return False
+        games, wins, rate = row[offset:offset + 3]
+        if (not all(type(n) is int for n in (games, wins, rate))
+                or not 0 < games <= 0xffffffff or not 0 <= wins <= games
+                or abs(10000 * wins - games * rate) * 2 > games):
+            return False
+    return True
+
+
+def _fetch_top10(source, version, head, roster):
+    """Return a complete site-wide top10 snapshot, never an all-sample substitute."""
+    path, raw, meta = head
+    entries = {path: raw}
+    root = f"api/v1/skill/{version}/top10/champions"
+
+    def load(name):
+        entries[name] = source.get(name)
+        return parse_module(entries[name].decode("utf-8-sig"))
+
+    index = load(root + ".js")
+    items = index["items"]
+    sample = meta["bands"]["top10"]
+    if (not MIN_SHOP_CHAMPIONS <= len(roster) <= 300
+            or index["skillBand"] != "top10" or index["sample"] != sample
+            or len(items) != sample["champions"] or len(items) != len(roster)
+            or {item["id"] for item in items} != roster):
+        raise ValueError("unexpected skill roster")
+    for item in items:
+        cid = item["id"]
+        if (type(cid) is not int or not 0 < cid < 10000 or item["skillBand"] != "top10"
+                or type(item["tm"]) is not int or item["tm"] <= 0):
+            raise ValueError("unexpected champion entry")
+        doc = load(f"{root}/{cid}.js")
+        hero, coverage = doc["champion"], doc["ia"]["coverage"]
+        if (doc["skillBand"] != "top10" or hero["skillBand"] != "top10"
+                or hero["id"] != cid or hero["tm"] != item["tm"] or coverage["summarySamples"] != item["tm"]
+                or coverage["generatedAt"] != meta["generatedAt"]
+                or not _shop_rows(doc["ia"]["items"], single=True)
+                or not _shop_rows(doc["si"]) or not _shop_rows(doc["b"]["BOOTS"])
+                or not _shop_rows(doc["ia"]["combos"]["1"])):
+            raise ValueError(f"unexpected top10 data for champion {cid}")
+    return entries
+
+
+def _shop_asset(source, version, previous, present, files, changed):
+    """Publish a complete independent cohort, preserving the last good one on failure."""
+    current = previous if (previous and previous.get("skillBand") == "top10"
+                           and previous.get("version") == version
+                           and present.get(previous.get("asset")) == previous.get("size")) else None
+    head = _skill_head(source, version)
+    if not head:
+        return current
+    stamp = head[2]["generatedAt"]
+    if current and _time_key(current["generatedAt"]) >= _time_key(stamp):
+        return current
+    try:
+        roster_path = f"api/v1/versions/{version}/champions.js"
+        index = parse_module(source.get(roster_path).decode("utf-8-sig"))
+        roster = {item["id"] for item in index["items"]}
+        modules = _fetch_top10(source, version, head, roster)
+        data = _pack(modules)
+        if len(data) > 8 * 1024 * 1024:
+            raise ValueError("oversized shop snapshot")
+    except (NotFound, Unavailable, ValueError, KeyError, TypeError, AttributeError) as exc:
+        print(f"{version}: skipped incomplete top10 snapshot: {exc}", file=sys.stderr)
+        return current
+    digest = _sha256(data)
+    asset = f"resg-{version}-top10-{digest[:16]}.zip"
+    files[asset] = data
+    changed.append(asset)
+    return {"skillBand": "top10", "version": version, "generatedAt": stamp,
+            "asset": asset, "size": len(data), "sha256": digest, "champions": len(roster)}
+
+
 def _fetch_version(source, version):
     root = f"api/v1/versions/{version}/"
     entries = {}
@@ -183,19 +289,35 @@ def build(source, previous, now, present):
         first_seen = (prev.get("firstSeenAt") or known_since) if prev else _iso(now)
         if (prev and prev.get("collectedAt") == collected
                 and present.get(prev.get("asset")) == prev.get("size")):
-            entries_out.append(dict(prev, firstSeenAt=first_seen))
-            continue
-        entries, missing = _fetch_version(source, name)
-        data = _pack(entries)
-        asset = f"resg-{name}.zip"
-        files[asset] = data
-        changed.append(asset)
-        entries_out.append({"version": name, "collectedAt": collected, "asset": asset,
-                            "size": len(data), "sha256": _sha256(data), "missing": missing,
-                            "firstSeenAt": first_seen})
+            row = dict(prev, firstSeenAt=first_seen)
+        else:
+            entries, missing = _fetch_version(source, name)
+            data = _pack(entries)
+            asset = f"resg-{name}.zip"
+            files[asset] = data
+            changed.append(asset)
+            row = {"version": name, "collectedAt": collected, "asset": asset,
+                   "size": len(data), "sha256": _sha256(data), "missing": missing,
+                   "firstSeenAt": first_seen}
 
-    kept = {e["asset"] for e in entries_out}
-    obsolete = sorted(e["asset"] for e in old.values() if e["asset"] not in kept)
+        # The skill feed has its own schedule. Do not fetch or republish the
+        # full champion archive solely because its equipment feed changed.
+        prior = (prev or {}).get("shopTop10")
+        shop = _shop_asset(source, name, prior, present, files, changed)
+        if shop:
+            row["shopTop10"] = shop
+        else:
+            row.pop("shopTop10", None)
+        entries_out.append(row)
+
+    def assets(rows):
+        names = {row["asset"] for row in rows}
+        for row in rows:
+            if row.get("shopTop10"):
+                names.add(row["shopTop10"]["asset"])
+        return names
+
+    obsolete = sorted(assets(old.values()) - assets(entries_out))
     manifest = {
         "schema": 1,
         "checkedAt": _iso(now),

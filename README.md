@@ -16,6 +16,19 @@ zip, and publishes the zips as release assets.
 
 ## Release layout
 
+The original champion and augment archives remain unchanged. ResG's
+site-wide top 10% equipment data has a separate archive for each supported
+patch. The optional `versions[].shopTop10` object includes `skillBand`,
+`version`, `generatedAt`, `champions`, `asset`, `size` and `sha256`.
+
+The daily run checks skill metadata even when the regular collection did
+not change. Before it publishes the filtered archive, it verifies the roster,
+skill band, generation time, sample counts and equipment rows for every
+champion. If any file is missing or inconsistent, the last complete cohort
+remains available. Regular updates and `winrates.json` are independent of
+the filtered cohort. Consumers should validate the asset size and SHA-256
+before replacing their local data.
+
 Everything lives in the release tagged `data`:
 
     https://github.com/XuehangXu0907/lobby-buddy-data/releases/download/data/<asset>
@@ -24,7 +37,8 @@ Everything lives in the release tagged `data`:
 | --- | --- |
 | `manifest.json` | Index of the mirror (see below). |
 | `versions.js` | resg's `api/v1/versions.js`, unchanged. |
-| `resg-<version>.zip` | One zip per version, for the newest two. |
+| `resg-<version>.zip` | Original hero and augment modules for the newest two versions. |
+| `resg-<version>-top10-<hash>.zip` | Optional global top 10% archive. The file name contains the first 16 characters of its SHA-256. |
 | `winrates.json` | Champion win and pick rates computed from the mirror, for Lobby Buddy (see below). |
 
 Zip entries use resg's own paths, so `https://cdn.resg.top/<entry>` is the
@@ -34,6 +48,8 @@ original of each file:
 - `api/v1/versions/<version>/augments.js`
 - `api/v1/versions/<version>/champions/<id>.js`
 - `api/v1/versions/<version>/champions/<id>.ac.js`
+- `api/v1/skill/<version>/meta.js` when the top 10% cohort is complete
+- `api/v1/skill/<version>/top10/champions.js` and `champions/<id>.js` for that cohort
 
 A champion file that resg answers with 404 is skipped and its id is listed in
 `missing`.
