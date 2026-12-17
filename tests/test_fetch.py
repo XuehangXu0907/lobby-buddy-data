@@ -91,10 +91,12 @@ class BuildTests(unittest.TestCase):
                           "bands": {"top10": sample}})
         heroes = [{"id": i, "skillBand": "top10", "tm": 9} for i in (1, 2)]
         write("top10/champions.js", {"skillBand": "top10", "items": heroes, "sample": sample})
+        path = [3031, 3085, 3036, 3072, 3078]
         for hero in heroes:
+            combos = {str(n): [[path[n - 1], path[:n], 9, 5, 5556]] for n in range(1, 6)}
             doc = {"champion": hero, "skillBand": "top10",
                    "si": [[1, [1036], 9, 5, 5556]], "b": {"BOOTS": [[1, [3111], 9, 5, 5556]]},
-                   "ia": {"items": [[3031, 9, 5, 5556]], "combos": {"1": [[3031, [3031], 9, 5, 5556]]},
+                   "ia": {"items": [[3031, 9, 5, 5556]], "combos": combos,
                           "coverage": {"summarySamples": 9, "generatedAt": stamp}}}
             if hero["id"] == 2 and corrupt:
                 corrupt(doc)
@@ -152,6 +154,33 @@ class BuildTests(unittest.TestCase):
                 result = fetch.build(fetch.DirSource(root), {}, NOW, {})
             self.assertNotIn("shopTop10", result.manifest["versions"][0])
             self.assertFalse(any("top10" in n for n in result.files))
+
+    def test_partial_late_purchases_keep_the_last_complete_archive(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "resg"
+            shutil.copytree(FIXTURES, root)
+            self.complete_roster(root)
+            self.top10(root, NOW_ISO)
+            source = fetch.DirSource(root)
+            old = fetch.build(source, {}, NOW, {})
+            self.assertIn("shopTop10", old.manifest["versions"][0])
+            invalid = (
+                lambda c: c.pop("5"),
+                lambda c: c.update({"4": []}),
+                lambda c: c.update({"3": c["2"]}),
+                lambda c: c.update({"2": [[3078, [3031, 3085], 9, 5, 5556]]}),
+                lambda c: c.update({"2": [[3085, [3031, 3085], 10, 5, 5000]]}),
+                lambda c: c.update({"2": [[3085, [3031, 3085], 9, 5, 10000]]}),
+            )
+            for index, change in enumerate(invalid):
+                with self.subTest(case=index):
+                    self.top10(root, "2026-12-11T01:00:00Z",
+                               lambda doc: change(doc["ia"]["combos"]))
+                    with contextlib.redirect_stderr(io.StringIO()):
+                        update = fetch.build(source, old.manifest, NOW, self.present_of(old))
+                    self.assertEqual(update.manifest["versions"], old.manifest["versions"])
+                    self.assertFalse(update.changed)
+                    self.assertFalse(update.obsolete)
 
     def test_invalid_equipment_cannot_replace_good_data(self):
         self.assertTrue(fetch._shop_rows([[3031, 9, 5, 5556]], single=True))

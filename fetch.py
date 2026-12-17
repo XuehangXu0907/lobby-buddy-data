@@ -171,6 +171,19 @@ def _shop_rows(rows, single=False):
     return True
 
 
+def _shop_paths(combos, samples):
+    """Check every purchase stage before the new file can replace a good one."""
+    if not isinstance(combos, dict):
+        return False
+    for stage in range(1, 6):
+        rows = combos.get(str(stage))
+        if not _shop_rows(rows):
+            return False
+        if any(len(r[1]) != stage or r[0] != r[1][-1] or r[2] > samples for r in rows):
+            return False
+    return True
+
+
 def _fetch_top10(source, version, head, roster):
     """Return a complete site-wide top10 snapshot, never an all-sample substitute."""
     path, raw, meta = head
@@ -201,7 +214,7 @@ def _fetch_top10(source, version, head, roster):
                 or coverage["generatedAt"] != meta["generatedAt"]
                 or not _shop_rows(doc["ia"]["items"], single=True)
                 or not _shop_rows(doc["si"]) or not _shop_rows(doc["b"]["BOOTS"])
-                or not _shop_rows(doc["ia"]["combos"]["1"])):
+                or not _shop_paths(doc["ia"]["combos"], item["tm"])):
             raise ValueError(f"unexpected top10 data for champion {cid}")
     return entries
 

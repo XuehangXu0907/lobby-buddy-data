@@ -24,8 +24,9 @@ patch. The optional `versions[].shopTop10` object includes `skillBand`,
 The daily run checks skill metadata even when the regular collection did
 not change. Before it publishes the filtered archive, it verifies the roster,
 skill band, generation time, sample counts and equipment rows for every
-champion. If any file is missing or inconsistent, the last complete cohort
-remains available. Regular updates and `winrates.json` are independent of
+champion. It checks all five purchase stages, including each path's length,
+final item and sample bound. If any file is missing or inconsistent, the
+last complete cohort remains available. Regular updates and `winrates.json` are independent of
 the filtered cohort. Consumers should validate the asset size and SHA-256
 before replacing their local data.
 
