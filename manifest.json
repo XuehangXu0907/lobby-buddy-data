@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "checkedAt": "2026-12-17T08:19:35Z",
+  "checkedAt": "2026-12-17T20:52:09Z",
   "source": "https://cdn.resg.top/",
   "versionsFile": {
     "asset": "versions.js",
@@ -15,7 +15,16 @@
       "size": 6174736,
       "sha256": "8102c3d0b2a1f9296268f115c54faf8c79dd2b6b0626ad50512e673be8ca16bb",
       "missing": [],
-      "firstSeenAt": "2026-12-11T18:19:19Z"
+      "firstSeenAt": "2026-12-11T18:19:19Z",
+      "shopTop10": {
+        "skillBand": "top10",
+        "version": "16.24",
+        "generatedAt": "2026-12-16T16:46:24.217386+00:00",
+        "asset": "resg-16.24-top10-e7d25748b25fde95.zip",
+        "size": 1570101,
+        "sha256": "e7d25748b25fde953e9ecc3b504eda0fbc444a067da07c068b500e578737ca09",
+        "champions": 173
+      }
     },
     {
       "version": "16.23",
@@ -24,7 +33,16 @@
       "size": 8933182,
       "sha256": "d456613d558e597af3fd811bb85af5780e74bca97490a876df6c3a5c330c6ae0",
       "missing": [],
-      "firstSeenAt": "2026-12-11T18:19:19Z"
+      "firstSeenAt": "2026-12-11T18:19:19Z",
+      "shopTop10": {
+        "skillBand": "top10",
+        "version": "16.23",
+        "generatedAt": "2026-11-29T20:37:14.434593+00:00",
+        "asset": "resg-16.23-top10-bf38e62b01e9452d.zip",
+        "size": 845128,
+        "sha256": "bf38e62b01e9452d9a8672565704f3b6cd11d2f098a8141dc1893b5f66d0edc4",
+        "champions": 173
+      }
     }
   ]
 }
